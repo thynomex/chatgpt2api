@@ -350,9 +350,12 @@ class ConfigStore:
     def get_proxy_settings(self) -> str:
         return str(self.data.get("proxy") or "").strip()
 
+    _SETTINGS_DENY_LIST = frozenset({"auth-key", "auth_key"})
+
     def update(self, data: dict[str, object]) -> dict[str, object]:
         next_data = dict(self.data)
-        next_data.update(dict(data or {}))
+        sanitized = {k: v for k, v in (data or {}).items() if k not in self._SETTINGS_DENY_LIST}
+        next_data.update(sanitized)
         if "backup" in next_data:
             next_data["backup"] = _normalize_backup_settings(next_data.get("backup"))
         if "image_storage" in next_data:

@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import os
 from contextlib import asynccontextmanager
 from threading import Event
 
@@ -13,6 +14,13 @@ from api.support import resolve_web_asset, start_limited_account_watcher
 from services.backup_service import backup_service
 from services.config import config
 from services.image_service import start_image_cleanup_scheduler
+
+
+def _cors_origins() -> list[str]:
+    env = os.getenv("CHATGPT2API_CORS_ORIGINS", "").strip()
+    if env:
+        return [origin.strip() for origin in env.split(",") if origin.strip()]
+    return ["*"]
 
 
 def create_app() -> FastAPI:
@@ -33,11 +41,20 @@ def create_app() -> FastAPI:
             cleanup_thread.join(timeout=1)
             backup_service.stop()
 
-    app = FastAPI(title="chatgpt2api", version=app_version, lifespan=lifespan)
+    disable_docs = os.getenv("CHATGPT2API_DISABLE_DOCS", "").strip().lower() in {"1", "true", "yes"}
+    app = FastAPI(
+        title="chatgpt2api",
+        version=app_version,
+        lifespan=lifespan,
+        docs_url=None if disable_docs else "/docs",
+        redoc_url=None if disable_docs else "/redoc",
+        openapi_url=None if disable_docs else "/openapi.json",
+    )
     install_exception_handlers(app)
+    origins = _cors_origins()
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=["*"],
+        allow_origins=origins,
         allow_credentials=False,
         allow_methods=["*"],
         allow_headers=["*"],
