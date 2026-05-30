@@ -186,8 +186,20 @@ def _image_error_response(exc: Exception) -> JSONResponse:
     return openai_error_response(message, 502)
 
 
+def _sanitize_error_message(message: str) -> str:
+    import re
+
+    text = str(message or "").strip()
+    lower = text.lower()
+    if any(item in lower for item in ("backend-api/", "status=", "body=", "chatgpt.com", "upstreamhttperror")):
+        return "An internal error occurred. Please try again later."
+    if "@" in text and re.search(r'[\w.+-]+@[\w-]+\.[\w.-]+', text):
+        return "An internal error occurred. Please try again later."
+    return text or "An internal error occurred. Please try again later."
+
+
 def _protocol_error_response(exc: Exception, status_code: int, sse: str) -> JSONResponse:
-    message = str(exc)
+    message = _sanitize_error_message(str(exc))
     if sse == "anthropic":
         return anthropic_error_response(message, status_code)
     return openai_error_response(message, status_code)
