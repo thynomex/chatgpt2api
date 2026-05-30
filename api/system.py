@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import html
 from urllib.parse import quote
 
 from fastapi import APIRouter, Header, HTTPException, Query, Request
@@ -91,11 +92,13 @@ def create_router(app_version: str) -> APIRouter:
         return list_images(resolve_image_base_url(request), start_date=start_date.strip(), end_date=end_date.strip())
 
     @router.get("/images/{image_path:path}", include_in_schema=False)
-    async def get_image(image_path: str):
+    async def get_image(image_path: str, authorization: str | None = Header(default=None)):
+        require_identity(authorization)
         return get_image_response(image_path)
 
     @router.get("/image-thumbnails/{image_path:path}", include_in_schema=False)
-    async def get_image_thumbnail(image_path: str):
+    async def get_image_thumbnail(image_path: str, authorization: str | None = Header(default=None)):
+        require_identity(authorization)
         return get_thumbnail_response(image_path)
 
     @router.post("/api/images/delete")
@@ -263,7 +266,8 @@ def create_router(app_version: str) -> APIRouter:
         return await run_in_threadpool(delete_to_target, target_free_mb, dry_run)
 
     @router.get("/health", response_model=None)
-    async def health_dashboard(format: str = Query(default="html")):
+    async def health_dashboard(format: str = Query(default="html"), authorization: str | None = Header(default=None)):
+        require_admin(authorization)
         from services.account_service import account_service as acct_svc
         stats = acct_svc.get_stats()
         storage = config.get_storage_backend()
@@ -279,6 +283,13 @@ def create_router(app_version: str) -> APIRouter:
         }
         if format == "json":
             return stats_json
+
+        e = html.escape
+        ver = e(str(app_version))
+        type_rows = "".join(
+            f"<tr><td>{e(str(t))}</td><td>{e(str(c))}</td></tr>"
+            for t, c in sorted(stats["by_type"].items())
+        )
         return HTMLResponse(f"""<!DOCTYPE html>
 <html lang="zh">
 <head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -308,25 +319,25 @@ td{{padding:8px 12px;border-top:1px solid #2a2d3a;font-size:14px}}tr:hover td{{b
 <body>
 <div class="header">
 <h1><span class="status-dot {'status-ok' if healthy else 'status-degraded'}"></span>号池健康监控</h1>
-<div style="font-size:13px;color:#94a3b8">v{app_version} · 30s 自动刷新</div>
+<div style="font-size:13px;color:#94a3b8">v{ver} · 30s 自动刷新</div>
 </div>
 <div class="container">
 <div class="cards">
 <div class="card"><div class="label">号池状态</div><div class="value {'green' if healthy else 'yellow'}">{'正常' if healthy else '异常'}</div></div>
-<div class="card"><div class="label">当前账号</div><div class="value blue">{stats['total']}</div></div>
-<div class="card"><div class="label">累计入库</div><div class="value">{stats['cumulative_total']}</div></div>
-<div class="card"><div class="label">可用账号</div><div class="value green">{stats['active']}</div></div>
-<div class="card"><div class="label">无限额</div><div class="value">{stats['unlimited_quota_count']}</div></div>
-<div class="card"><div class="label">剩余额度</div><div class="value">{stats['total_quota']}</div></div>
-<div class="card"><div class="label">限流</div><div class="value yellow">{stats['limited']}</div></div>
-<div class="card"><div class="label">异常</div><div class="value red">{stats['abnormal']}</div></div>
-<div class="card"><div class="label">禁用</div><div class="value">{stats['disabled']}</div></div>
-<div class="card"><div class="label">成功/失败</div><div class="value">{stats['total_success']}<span style="font-size:18px;color:#94a3b8">/</span><span class="red">{stats['total_fail']}</span></div></div>
+<div class="card"><div class="label">当前账号</div><div class="value blue">{e(str(stats['total']))}</div></div>
+<div class="card"><div class="label">累计入库</div><div class="value">{e(str(stats['cumulative_total']))}</div></div>
+<div class="card"><div class="label">可用账号</div><div class="value green">{e(str(stats['active']))}</div></div>
+<div class="card"><div class="label">无限额</div><div class="value">{e(str(stats['unlimited_quota_count']))}</div></div>
+<div class="card"><div class="label">剩余额度</div><div class="value">{e(str(stats['total_quota']))}</div></div>
+<div class="card"><div class="label">限流</div><div class="value yellow">{e(str(stats['limited']))}</div></div>
+<div class="card"><div class="label">异常</div><div class="value red">{e(str(stats['abnormal']))}</div></div>
+<div class="card"><div class="label">禁用</div><div class="value">{e(str(stats['disabled']))}</div></div>
+<div class="card"><div class="label">成功/失败</div><div class="value">{e(str(stats['total_success']))}<span style="font-size:18px;color:#94a3b8">/</span><span class="red">{e(str(stats['total_fail']))}</span></div></div>
 </div>
 <h2 style="margin-bottom:12px;font-size:16px">账号类型分布</h2>
 <table>
 <tr><th>类型</th><th>数量</th></tr>
-{''.join(f'<tr><td>{t}</td><td>{c}</td></tr>' for t,c in sorted(stats['by_type'].items()))}
+{type_rows}
 </table>
 <div class="refresh">JSON: <span class="api-url">/health?format=json</span></div>
 </div></body></html>""")
