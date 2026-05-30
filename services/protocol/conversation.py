@@ -52,10 +52,18 @@ class ImageGenerationError(Exception):
         }
 
 
+def _mask_token(token: str, visible: int = 8) -> str:
+    if len(token) <= visible:
+        return "***"
+    return f"***{token[-visible:]}"
+
+
 def public_image_error_message(message: str) -> str:
     text = str(message or "").strip()
     lower = text.lower()
     if any(item in lower for item in ("backend-api/", "status=", "body=", "chatgpt.com", "upstreamhttperror")):
+        return "The image generation request failed. Please try again later."
+    if "@" in text and re.search(r'[\w.+-]+@[\w-]+\.[\w.-]+', text):
         return "The image generation request failed. Please try again later."
     return text or "The image generation request failed. Please try again later."
 
@@ -746,7 +754,7 @@ def stream_image_outputs_with_pool(request: ConversationRequest) -> Iterator[Ima
                     exc.account_email = account_email
                 logger.warning({
                     "event": "image_stream_generation_error",
-                    "request_token": token,
+                    "request_token": _mask_token(token),
                     "account_email": account_email,
                     "error": str(exc),
                 })
@@ -756,7 +764,7 @@ def stream_image_outputs_with_pool(request: ConversationRequest) -> Iterator[Ima
                 last_error = str(exc)
                 logger.warning({
                     "event": "image_stream_fail",
-                    "request_token": token,
+                    "request_token": _mask_token(token),
                     "account_email": account_email,
                     "error": last_error,
                 })
